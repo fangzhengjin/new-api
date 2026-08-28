@@ -148,6 +148,7 @@ func statelessRequestOptions(ctx context.Context, info convmeta.Meta, target typ
 
 func responsesRequestMessagesToChat(ctx context.Context, req *dto.OpenAIResponsesRequest) ([]dto.Message, error) {
 	messages := make([]dto.Message, 0)
+	systemRole := (&dto.GeneralOpenAIRequest{Model: req.Model}).GetSystemRoleName()
 	if rawJSONPresent(req.Instructions) {
 		// Check structured instructions before they become a Chat system string.
 		if kitutil.GetJsonType(req.Instructions) == "array" {
@@ -207,7 +208,7 @@ func responsesRequestMessagesToChat(ctx context.Context, req *dto.OpenAIResponse
 				history.pendingMedia = nil
 				history.pendingMarkedMedia = false
 			}
-			nextMessages, media, err := history.appendItem(ctx, index, item, messages)
+			nextMessages, media, err := history.appendItem(ctx, index, item, messages, systemRole)
 			if err != nil {
 				return nil, err
 			}
@@ -323,7 +324,7 @@ type responsesChatHistory struct {
 // appendItem appends the Chat messages for one Responses input item.
 // The second result carries media content parts hoisted out of a tool output item,
 // already in Chat shape; the caller decides where that user message lands.
-func (history *responsesChatHistory) appendItem(ctx context.Context, index int, item map[string]any, messages []dto.Message) ([]dto.Message, []any, error) {
+func (history *responsesChatHistory) appendItem(ctx context.Context, index int, item map[string]any, messages []dto.Message, systemRole string) ([]dto.Message, []any, error) {
 	itemType := strings.TrimSpace(kitutil.Interface2String(item["type"]))
 	switch itemType {
 	case responsesInputTypeFunctionCall:
@@ -359,6 +360,8 @@ func (history *responsesChatHistory) appendItem(ctx context.Context, index int, 
 	}
 	if role == "" {
 		role = "user"
+	} else if role == "developer" {
+		role = systemRole
 	}
 	content, err := history.convertContent(ctx, index, item["content"])
 	if err != nil {

@@ -131,7 +131,17 @@ export function ModelBadge(props: ModelBadgeProps) {
 
   const content = (
     <>
-      <ModelBadgeContent {...props} copyable={false} />
+      {/* Badge and redirect icon stay one unbreakable flex item so wrapping
+          containers never push the icon onto its own line. */}
+      <span className='inline-flex max-w-full min-w-0 items-center gap-1'>
+        <ModelBadgeContent {...props} copyable={false} />
+        {!mismatch && props.actualModel && (
+          <Route
+            className='text-muted-foreground size-3 shrink-0'
+            aria-hidden='true'
+          />
+        )}
+      </span>
       {mismatch && (
         <StatusBadge
           icon={AlertTriangle}
@@ -140,13 +150,34 @@ export function ModelBadge(props: ModelBadgeProps) {
           copyable={false}
         />
       )}
-      {!mismatch && props.actualModel && (
-        <Route
-          className='text-muted-foreground size-3 shrink-0'
-          aria-hidden='true'
-        />
-      )}
     </>
+  )
+
+  const details = (
+    <PopoverContent className='w-96 max-w-[calc(100vw-2rem)]'>
+      {props.responseModel ? (
+        <ResponseModelDetails observation={props.responseModel} />
+      ) : (
+        <div className='space-y-2'>
+          <div className='flex items-start justify-between gap-3'>
+            <span className='text-muted-foreground text-xs'>
+              {t('Request Model:')}
+            </span>
+            <span className='truncate font-mono text-xs font-medium'>
+              {props.modelName}
+            </span>
+          </div>
+          <div className='flex items-start justify-between gap-3'>
+            <span className='text-muted-foreground text-xs'>
+              {t('Actual Model:')}
+            </span>
+            <span className='truncate font-mono text-xs font-medium'>
+              {props.actualModel}
+            </span>
+          </div>
+        </div>
+      )}
+    </PopoverContent>
   )
 
   if (props.onInspect) {
@@ -163,6 +194,32 @@ export function ModelBadge(props: ModelBadgeProps) {
     )
   }
 
+  // In the table the model name stays copyable on its own and only the
+  // redirect icon opens the mapping details. Both share one unbreakable row
+  // so the icon never wraps onto its own line.
+  if (!mismatch && props.actualModel) {
+    return (
+      <span className='inline-flex max-w-full min-w-0 items-center gap-1'>
+        <ModelBadgeContent {...props} copyable />
+        <Popover>
+          <PopoverTrigger
+            render={
+              <Button
+                variant='ghost'
+                size='icon-xs'
+                aria-label={modelLabel}
+                className='text-muted-foreground -ml-1'
+              />
+            }
+          >
+            <Route className='size-3 shrink-0' aria-hidden='true' />
+          </PopoverTrigger>
+          {details}
+        </Popover>
+      </span>
+    )
+  }
+
   return (
     <Popover>
       <PopoverTrigger
@@ -176,30 +233,7 @@ export function ModelBadge(props: ModelBadgeProps) {
       >
         {content}
       </PopoverTrigger>
-      <PopoverContent className='w-96 max-w-[calc(100vw-2rem)]'>
-        {props.responseModel ? (
-          <ResponseModelDetails observation={props.responseModel} />
-        ) : (
-          <div className='space-y-2'>
-            <div className='flex items-start justify-between gap-3'>
-              <span className='text-muted-foreground text-xs'>
-                {t('Request Model:')}
-              </span>
-              <span className='truncate font-mono text-xs font-medium'>
-                {props.modelName}
-              </span>
-            </div>
-            <div className='flex items-start justify-between gap-3'>
-              <span className='text-muted-foreground text-xs'>
-                {t('Actual Model:')}
-              </span>
-              <span className='truncate font-mono text-xs font-medium'>
-                {props.actualModel}
-              </span>
-            </div>
-          </div>
-        )}
-      </PopoverContent>
+      {details}
     </Popover>
   )
 }

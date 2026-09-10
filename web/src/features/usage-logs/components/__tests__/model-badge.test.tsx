@@ -430,3 +430,66 @@ it.each([
     ).not.toBeInTheDocument()
   }
 )
+
+it.each([
+  { surface: 'desktop column', mobile: false },
+  { surface: 'mobile card', mobile: true },
+])(
+  'keeps a mapped model badge and its redirect icon on one unbreakable row on the $surface',
+  (testCase) => {
+    render(
+      <ModelBadge
+        modelName='requested-model'
+        actualModel='mapped-model'
+        wrapText={testCase.mobile}
+        onInspect={testCase.mobile ? vi.fn() : undefined}
+      />
+    )
+    const badge = screen
+      .getByText('requested-model')
+      .closest('[data-slot="status-badge"]')
+    const row = badge?.parentElement
+    expect(row).toHaveClass('inline-flex')
+    expect(row).not.toHaveClass('flex-wrap')
+    expect(row?.querySelector('svg[aria-hidden="true"]')).not.toBeNull()
+  }
+)
+
+it('copies a mapped model name from the badge without opening the mapping details', async () => {
+  const user = userEvent.setup()
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+  render(<ModelBadge modelName='requested-model' actualModel='mapped-model' />)
+
+  await user.click(screen.getByText('requested-model'))
+
+  expect(copy).toHaveBeenCalledWith('requested-model')
+  expect(screen.queryByText('Actual Model:')).not.toBeInTheDocument()
+})
+
+it('opens the mapping details from the redirect icon without copying', async () => {
+  const user = userEvent.setup()
+  const copy = vi.spyOn(navigator.clipboard, 'writeText').mockResolvedValue()
+  render(<ModelBadge modelName='requested-model' actualModel='mapped-model' />)
+
+  await user.click(
+    screen.getByRole('button', { name: 'Model: requested-model' })
+  )
+
+  expect(await screen.findByText('Actual Model:')).toBeVisible()
+  expect(screen.getByText('mapped-model')).toBeVisible()
+  expect(copy).not.toHaveBeenCalled()
+})
+
+it('exposes the redirect icon as the keyboard reachable trigger of the mapping details', async () => {
+  const user = userEvent.setup()
+  render(<ModelBadge modelName='requested-model' actualModel='mapped-model' />)
+
+  await user.tab()
+  expect(
+    screen.getByRole('button', { name: 'Model: requested-model' })
+  ).toHaveFocus()
+
+  await user.keyboard('{Enter}')
+
+  expect(await screen.findByText('Actual Model:')).toBeVisible()
+})

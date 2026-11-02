@@ -609,6 +609,20 @@ func TestInitChannelMetaResetsPerAttemptStreamStateAndPreservesRequestState(t *t
 	assert.Equal(t, "message_start", responses[0].Type)
 }
 
+// The playground entry reaches the relay with a raw /pg path; adaptor upstream
+// URLs are built from RequestURLPath, so the stored identity must be the /v1
+// endpoint and the billing-exempt playground marker must be derived here.
+func TestGenRelayInfoNormalizesPlaygroundPath(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctx, _ := gin.CreateTestContext(httptest.NewRecorder())
+	ctx.Request = httptest.NewRequest("POST", "/pg/chat/completions", nil)
+
+	info, err := GenRelayInfo(ctx, types.RelayFormatOpenAI, &dto.GeneralOpenAIRequest{Model: "gpt-test"}, nil)
+	require.NoError(t, err)
+	assert.True(t, info.IsPlayground)
+	assert.Equal(t, "/v1/chat/completions", info.RequestURLPath)
+}
+
 func ptr[T any](value T) *T {
 	return &value
 }

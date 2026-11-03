@@ -110,7 +110,6 @@ export function SettingsSwitchRow({
 }
 
 export function SettingsSwitchField({
-  controlId,
   checked,
   onCheckedChange,
   label,
@@ -120,6 +119,8 @@ export function SettingsSwitchField({
   switchClassName,
   ...props
 }: SettingsSwitchFieldProps) {
+  const controlId = useId()
+
   return (
     <SettingsSwitchRow className={className} {...props}>
       <SettingsSwitchContent>

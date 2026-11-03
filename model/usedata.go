@@ -1,8 +1,10 @@
 package model
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -71,6 +73,37 @@ func StartQuotaDataUpdater() func(context.Context) error {
 var CacheQuotaData = make(map[string]*QuotaData)
 var CacheQuotaDataLock = sync.Mutex{}
 
+// maxCachedQuotaDataEntries bounds the retry backlog. Failed writes stay cached
+// so a transient write error does not lose dashboard data, but without a bound
+// a database that keeps failing (disk full, lock waits, table-level errors)
+// grows the map by one hourly key per distinct combination on every round,
+// which eventually exhausts memory. The oldest hour buckets are dropped first:
+// they are the ones a still-failing write is least likely to recover.
+var maxCachedQuotaDataEntries = 200000
+
+// dropOldestCachedQuotaDataLocked discards the oldest hour buckets until the
+// map is back under the bound. The caller holds CacheQuotaDataLock.
+func dropOldestCachedQuotaDataLocked() int {
+	type entry struct {
+		key       string
+		createdAt int64
+	}
+	entries := make([]entry, 0, len(CacheQuotaData))
+	for key, quotaData := range CacheQuotaData {
+		entries = append(entries, entry{key: key, createdAt: quotaData.CreatedAt})
+	}
+	slices.SortFunc(entries, func(a, b entry) int { return cmp.Compare(a.createdAt, b.createdAt) })
+	dropped := 0
+	for _, item := range entries {
+		if len(CacheQuotaData) <= maxCachedQuotaDataEntries {
+			break
+		}
+		delete(CacheQuotaData, item.key)
+		dropped++
+	}
+	return dropped
+}
+
 func logQuotaDataCache(quotaData *QuotaData) {
 	key := fmt.Sprintf("%d\x00%s\x00%s\x00%d\x00%s\x00%d\x00%d\x00%s",
 		quotaData.UserID,
@@ -132,6 +165,7 @@ func saveQuotaDataCache(ctx context.Context) {
 	CacheQuotaDataLock.Unlock()
 
 	saved := 0
+	var failed []*QuotaData
 	for _, quotaData := range pending {
 		if ctx.Err() != nil {
 			return
@@ -153,10 +187,24 @@ func saveQuotaDataCache(ctx context.Context) {
 		}
 		if result.Error != nil {
 			common.SysError(common.LogText("failed to save dashboard data: %v", result.Error))
+			// A cancelled write is the shutdown stopping the save, not a failed
+			// write to retry: a re-queued row would outlive the updater.
+			if ctx.Err() == nil {
+				failed = append(failed, quotaData)
+			}
 			continue
 		}
 		saved++
 	}
+	// logQuotaDataCache writes the shared cache, so it runs only under the lock.
+	CacheQuotaDataLock.Lock()
+	for _, quotaData := range failed {
+		logQuotaDataCache(quotaData)
+	}
+	if dropped := dropOldestCachedQuotaDataLocked(); dropped > 0 {
+		common.SysError(fmt.Sprintf("数据看板缓存积压超过 %d 条，已丢弃最早的 %d 条待重试数据", maxCachedQuotaDataEntries, dropped))
+	}
+	CacheQuotaDataLock.Unlock()
 	if saved > 0 {
 		common.SysLog(common.LogText("saved dashboard data, %d records", saved))
 	}

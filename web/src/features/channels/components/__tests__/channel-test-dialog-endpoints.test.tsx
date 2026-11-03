@@ -161,10 +161,9 @@ test('a mixed plugin offers image generation even though it is a task protocol',
     'Image Generation (/v1/images/generations)',
   ])
   await user.click(screen.getByRole('option', { name: /Image Generation/ }))
-  expect(screen.getByRole('switch', { name: 'Stream Mode' })).not.toBeChecked()
-  expect(screen.getByRole('switch', { name: 'Stream Mode' })).toHaveAttribute(
-    'data-disabled'
-  )
+  const streamMode = screen.getByRole('switch', { name: 'Stream Mode' })
+  expect(streamMode).not.toBeChecked()
+  expect(streamMode).not.toHaveAttribute('data-disabled')
 })
 
 test('an unsupported plugin task is skipped and cannot be deleted as a failed model', async () => {

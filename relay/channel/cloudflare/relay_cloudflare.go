@@ -107,7 +107,7 @@ func cfHandler(c *gin.Context, info *relaycommon.RelayInfo, resp *http.Response)
 		return types.NewError(err, types.ErrorCodeBadResponseBody), nil
 	}
 	openai.ObserveChatOutcome(c, info, responseBody, response.Choices, &response.Usage)
-	response.Model = info.UpstreamModelName
+	response.Model = info.GetUserResponseModelName()
 	var responseText string
 	for _, choice := range response.Choices {
 		responseText += choice.Message.StringContent()

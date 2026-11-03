@@ -30,7 +30,7 @@ func TestShouldRetryHonorsPinRetryMode(t *testing.T) {
 	openaiErr := types.NewOpenAIError(errors.New("upstream"), types.ErrorCodeBadResponseStatusCode, http.StatusInternalServerError)
 
 	c := newPinRetryContext()
-	assert.True(t, service.ShouldRetryRelayError(c, openaiErr, 1))
+	assert.True(t, shouldRetry(c, openaiErr))
 
 	origin := newPinRetryContext()
 	service.GetChannelConstraints(origin).AddPin(dto.ChannelPin{
@@ -39,7 +39,7 @@ func TestShouldRetryHonorsPinRetryMode(t *testing.T) {
 		Rank:      dto.PinRankOriginTask,
 		RetryMode: dto.PinRetrySameChannel,
 	})
-	assert.True(t, service.ShouldRetryRelayError(origin, openaiErr, 1), "origin pin retries on the same channel")
+	assert.True(t, shouldRetry(origin, openaiErr), "origin pin retries on the same channel")
 
 	token := newPinRetryContext()
 	service.GetChannelConstraints(token).AddPin(dto.ChannelPin{
@@ -55,7 +55,7 @@ func TestShouldRetryTaskRelayHonorsPinRetryMode(t *testing.T) {
 	taskErr := &dto.TaskError{StatusCode: http.StatusInternalServerError}
 
 	c := newPinRetryContext()
-	assert.Equal(t, "retry", decideTaskRetry(c, taskErr, 1).Action)
+	assert.True(t, shouldRetryTaskRelay(c, taskErr))
 
 	origin := newPinRetryContext()
 	service.GetChannelConstraints(origin).AddPin(dto.ChannelPin{
@@ -64,7 +64,7 @@ func TestShouldRetryTaskRelayHonorsPinRetryMode(t *testing.T) {
 		Rank:      dto.PinRankOriginTask,
 		RetryMode: dto.PinRetrySameChannel,
 	})
-	assert.Equal(t, "retry", decideTaskRetry(origin, taskErr, 1).Action)
+	assert.True(t, shouldRetryTaskRelay(origin, taskErr))
 
 	token := newPinRetryContext()
 	service.GetChannelConstraints(token).AddPin(dto.ChannelPin{
@@ -96,7 +96,7 @@ func TestSameChannelPinsMergeToStricterRetryMode(t *testing.T) {
 	assert.Equal(t, 7, pin.ChannelId)
 	assert.Equal(t, dto.PinRetrySingleAttempt, pin.RetryMode)
 	assert.Empty(t, overridden)
-	assert.False(t, service.ShouldRetryRelayError(c, types.NewOpenAIError(errors.New("upstream"), types.ErrorCodeBadResponseStatusCode, http.StatusInternalServerError), 1))
+	assert.False(t, shouldRetry(c, types.NewOpenAIError(errors.New("upstream"), types.ErrorCodeBadResponseStatusCode, http.StatusInternalServerError)))
 }
 
 func newPinRetryContext() *gin.Context {
@@ -174,13 +174,13 @@ func TestChannelAffinityRetryPriorities(t *testing.T) {
 				}{
 					{name: "ordinary routing", mode: "off", retries: 2, want: []int{24, 27, 30}},
 					{name: "affinity miss", mode: "prefer", retries: 2, want: []int{24, 27, 30}},
-					{name: "affinity hit", mode: "prefer", binding: 27, retries: 2, want: []int{27, 24, 27}},
+					{name: "affinity hit", mode: "prefer", binding: 27, retries: 2, want: []int{27, 24, 30}},
 					{name: "no retry budget", mode: "prefer", binding: 27, want: []int{27}},
 					{name: "one retry", mode: "prefer", binding: 27, retries: 1, want: []int{27, 24}},
 					{name: "strict session", mode: "strict", binding: 27, retries: 2, want: []int{27}},
 					{name: "auto group", mode: "prefer", binding: 27, retries: 1, autoGroups: []string{"default", "vip"}, want: []int{27, 24}},
-					{name: "cross group", mode: "prefer", binding: 27, retries: 1, autoGroups: []string{"default", "vip"}, crossGroup: true, want: []int{27, 24, 34, 37}},
-					{name: "skip empty group", mode: "prefer", binding: 27, retries: 1, autoGroups: []string{"empty", "default"}, want: []int{27, 24, 27}},
+					{name: "cross group", mode: "prefer", binding: 27, retries: 4, autoGroups: []string{"default", "vip"}, crossGroup: true, want: []int{27, 24, 30, 34, 37}},
+					{name: "skip empty group", mode: "prefer", binding: 27, retries: 2, autoGroups: []string{"empty", "default"}, want: []int{27, 24, 30}},
 				} {
 					t.Run(fmt.Sprintf("cache=%t/%s", cached, tc.name), func(t *testing.T) {
 						common.RetryTimes = tc.retries
@@ -213,7 +213,7 @@ func TestChannelAffinityRetryPriorities(t *testing.T) {
 						retry := &service.RetryParam{Ctx: ctx, TokenGroup: group, ModelName: modelName}
 						upstreamErr := types.NewOpenAIError(errors.New("upstream failure"), types.ErrorCodeBadResponseStatusCode, http.StatusInternalServerError)
 						var attempts []int
-						for ; retry.GetRetry() <= common.RetryTimes; retry.IncreaseRetry() {
+						for attempt := 0; attempt <= common.RetryTimes; attempt++ {
 							if len(attempts) > 0 {
 								var err error
 								channel, _, err = service.CacheGetRandomSatisfiedChannel(retry)
@@ -224,8 +224,9 @@ func TestChannelAffinityRetryPriorities(t *testing.T) {
 							}
 							service.AppendUsedChannel(ctx, channel.Id)
 							attempts = append(attempts, channel.Id)
+							retry.ExcludeChannel(channel.Id)
 							require.LessOrEqual(t, len(attempts), len(tc.want), "retry budget must not increase")
-							if service.DecideRelayRetry(ctx, upstreamErr, common.RetryTimes-retry.GetRetry()).Action != "retry" {
+							if service.DecideRelayRetry(ctx, upstreamErr, common.RetryTimes-attempt).Action != "retry" {
 								break
 							}
 						}

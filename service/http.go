@@ -45,6 +45,10 @@ func IOCopyBytesGracefully(c *gin.Context, src *http.Response, data []byte) {
 	if c.Writer == nil {
 		return
 	}
+	data, ok := rewriteLocalResponseModel(c, data)
+	if !ok {
+		return
+	}
 
 	body := io.NopCloser(bytes.NewBuffer(data))
 

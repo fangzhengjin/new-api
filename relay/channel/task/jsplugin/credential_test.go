@@ -483,4 +483,29 @@ func TestExpiringTaskCredentialIsRefreshedFirst(t *testing.T) {
 		assert.Equal(t, strings.Split(key, "\n")[0], lines[0], "the other credential is untouched")
 		assert.Contains(t, lines[1], "fresh-tok-b")
 	})
+
+	// The background scan or another node may replace the submitted line before
+	// the task polls: the account's current line then serves the task.
+	t.Run("a submitted line the channel replaced since", func(t *testing.T) {
+		expired := time.Now().Add(-time.Minute).Unix()
+		replaced := taskCredentialLine(t, "task-cred-refresh", "tok-old", "acct-b", expired)
+		current := taskCredentialLine(t, "task-cred-refresh", "tok-new", "acct-b", 0)
+		stored := insert(taskCredentialLine(t, "task-cred-refresh", "tok-a", "acct-a", 0)+"\n"+current, true)
+		submitted := credentialTaskInfo(upstream.URL, replaced, constant.ChannelTypeTaskPlugin)
+		submitted.ChannelId = stored.Id
+		info := credentialTaskInfo(upstream.URL, stored.Key, constant.ChannelTypeTaskPlugin)
+		info.ChannelId = stored.Id
+		adaptor := New(plugin)
+		adaptor.Init(info)
+		task := model.InitTask(constant.TaskPlatform("61"), submitted)
+		task.PrivateData.UpstreamTaskID = "up-replaced"
+
+		resp, err := adaptor.FetchTask(upstream.URL, stored.Key, task, "")
+
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		request := upstream.sent(t, "/tasks/up-replaced")
+		assert.Equal(t, "Bearer tok-new", request.Header.Get("Authorization"), "the poll carries the account's current credential")
+		assert.Equal(t, "tok-new", request.Header.Get("X-Seen-Credential"), "the query hook sees the credential the poll sends")
+	})
 }

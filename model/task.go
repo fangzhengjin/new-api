@@ -304,18 +304,20 @@ func InitTask(platform constant.TaskPlatform, relayInfo *commonRelay.RelayInfo) 
 	properties := Properties{}
 	privateData := TaskPrivateData{}
 	if relayInfo != nil && relayInfo.ChannelMeta != nil {
-		// A New API channel may rotate between several gateway tokens, so the
-		// task keeps the key that submitted it and polls with the same identity.
-		if relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeGemini ||
-			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeVertexAi ||
-			relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeNewAPI {
-			privateData.Key = relayInfo.ChannelMeta.ApiKey
-		}
+		// The task keeps the single key that submitted it and polls with the
+		// same identity. On multi-key channels the keys may belong to different
+		// upstream accounts, so polling must not fall back to the raw key list.
+		key := relayInfo.ChannelMeta.ApiKey
 		if relayInfo.ChannelMeta.ChannelType == constant.ChannelTypeTaskPlugin {
-			if credential, ok := jsplugin.ParseCredential(relayInfo.ChannelMeta.ApiKey); ok {
+			if credential, ok := jsplugin.ParseCredential(key); ok {
 				privateData.CredentialAccount = credential.AccountID
+				// A credential line expires and is replaced in the channel key,
+				// so polling takes the account's current line from there instead
+				// of the line that submitted the task.
+				key = ""
 			}
 		}
+		privateData.Key = key
 		if relayInfo.UpstreamModelName != "" {
 			properties.UpstreamModelName = relayInfo.UpstreamModelName
 		}

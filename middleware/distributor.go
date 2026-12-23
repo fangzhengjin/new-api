@@ -330,6 +330,10 @@ func getModelFromJSONBody(c *gin.Context) (*ModelRequest, error) {
 	if err != nil {
 		return nil, err
 	}
+	model, storage, err = applyLocalEntryModelModifiers(c, model, storage)
+	if err != nil {
+		return nil, err
+	}
 
 	if _, seekErr := storage.Seek(0, io.SeekStart); seekErr != nil {
 		return nil, seekErr

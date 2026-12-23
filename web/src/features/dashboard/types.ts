@@ -16,7 +16,7 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
-import type { TimeGranularity } from '@/lib/time'
+import type { CalendarRange, TimeGranularity } from '@/lib/time'
 
 // ============================================================================
 // Quota & Usage Data Types
@@ -26,6 +26,7 @@ export interface QuotaDataItem {
   id?: number
   user_id?: number
   username?: string
+  display_name?: string
   model_name?: string
   created_at: number
   cache_read_tokens?: number
@@ -38,6 +39,7 @@ export interface QuotaDataItem {
 export interface FlowQuotaDataItem {
   user_id?: number
   username?: string
+  display_name?: string
   node_name?: string
   use_group?: string
   token_id?: number
@@ -200,6 +202,7 @@ export type ModelAnalyticsChartTab = 'trend' | 'proportion' | 'top'
 export interface DashboardChartPreferences {
   consumptionDistributionChart: ConsumptionDistributionChartType
   modelAnalyticsChart: ModelAnalyticsChartTab
+  defaultTimeRange: CalendarRange
   defaultTimeRangeDays: number
   defaultTimeGranularity: TimeGranularity
 }
@@ -208,7 +211,7 @@ export interface DashboardChartPreferences {
 // switching between dashboard sub-sections, matching the model/flow filters.
 export interface UserChartsFilters {
   timeGranularity: TimeGranularity
-  selectedRange: number
+  selectedRange: CalendarRange
   topUserLimit: number
 }
 

@@ -16,6 +16,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 For commercial licensing, please contact support@quantumnous.com
 */
+import type { CalendarRange } from '@/lib/time'
+
 import type { DashboardChartPreferences, DashboardFilters } from './types'
 
 export const TIME_GRANULARITY_STORAGE_KEY = 'data_export_default_time'
@@ -27,6 +29,7 @@ export const MAX_CHART_TREND_POINTS = 7
 export const DEFAULT_DASHBOARD_CHART_PREFERENCES: DashboardChartPreferences = {
   consumptionDistributionChart: 'bar',
   modelAnalyticsChart: 'trend',
+  defaultTimeRange: 'today',
   defaultTimeRangeDays: 1,
   defaultTimeGranularity: DEFAULT_TIME_GRANULARITY,
 }
@@ -37,6 +40,19 @@ export const TIME_RANGE_BY_GRANULARITY = {
   week: 29,
 } as const
 
+export const CALENDAR_RANGE_BY_GRANULARITY = {
+  hour: 'today',
+  day: 'thisWeek',
+  week: 'lastMonth',
+} as const
+
+export const CALENDAR_RANGE_ROLLING_DAYS: Record<CalendarRange, number> = {
+  today: 1,
+  thisWeek: 7,
+  thisMonth: 30,
+  lastMonth: 30,
+}
+
 export const TIME_GRANULARITY_OPTIONS = [
   { label: 'Hour', value: 'hour' },
   { label: 'Day', value: 'day' },
@@ -44,10 +60,17 @@ export const TIME_GRANULARITY_OPTIONS = [
 ] as const
 
 export const TIME_RANGE_PRESETS = [
-  { label: '1 Day', days: 1 },
-  { label: '7 Days', days: 7 },
-  { label: '14 Days', days: 14 },
-  { label: '29 Days', days: 29 },
+  { label: 'Today', value: 'today' },
+  { label: 'This Week', value: 'thisWeek' },
+  { label: 'This Month', value: 'thisMonth' },
+  { label: 'Last Month', value: 'lastMonth' },
+] as const
+
+export const TIME_RANGE_HOUR_PRESETS = [
+  { label: '1 Hour', hours: 1 },
+  { label: '6 Hours', hours: 6 },
+  { label: '12 Hours', hours: 12 },
+  { label: '24 Hours', hours: 24 },
 ] as const
 
 export const CONSUMPTION_DISTRIBUTION_CHART_OPTIONS = [

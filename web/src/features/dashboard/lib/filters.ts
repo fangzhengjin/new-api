@@ -17,6 +17,8 @@ along with this program. If not, see <https://www.gnu.org/licenses/>.
 For commercial licensing, please contact support@quantumnous.com
 */
 import {
+  CALENDAR_RANGE_BY_GRANULARITY,
+  CALENDAR_RANGE_ROLLING_DAYS,
   DASHBOARD_CHART_PREFERENCES_STORAGE_KEY,
   DEFAULT_DASHBOARD_CHART_PREFERENCES,
   DEFAULT_TIME_GRANULARITY,
@@ -31,7 +33,11 @@ import type {
   DashboardFilters,
   ModelAnalyticsChartTab,
 } from '@/features/dashboard/types'
-import { getRollingDateRange, type TimeGranularity } from '@/lib/time'
+import {
+  getCalendarDateRange,
+  type CalendarRange,
+  type TimeGranularity,
+} from '@/lib/time'
 
 function isTimeGranularity(value: unknown): value is TimeGranularity {
   return value === 'hour' || value === 'day' || value === 'week'
@@ -55,8 +61,8 @@ function isModelAnalyticsChartTab(
   return value === 'trend' || value === 'proportion' || value === 'top'
 }
 
-function isTimeRangePresetDays(value: unknown): value is number {
-  return TIME_RANGE_PRESETS.some((preset) => preset.days === value)
+function isTimeRangePreset(value: unknown): value is CalendarRange {
+  return TIME_RANGE_PRESETS.some((preset) => preset.value === value)
 }
 
 export function cleanFilters<T extends Record<string, unknown>>(
@@ -104,6 +110,9 @@ export function getSavedChartPreferences(): DashboardChartPreferences {
     if (!raw) return fallbackPreferences
 
     const parsed = JSON.parse(raw) as Partial<DashboardChartPreferences>
+    const defaultTimeRange = isTimeRangePreset(parsed.defaultTimeRange)
+      ? parsed.defaultTimeRange
+      : fallbackPreferences.defaultTimeRange
     return {
       consumptionDistributionChart: isConsumptionDistributionChartType(
         parsed.consumptionDistributionChart
@@ -113,9 +122,8 @@ export function getSavedChartPreferences(): DashboardChartPreferences {
       modelAnalyticsChart: isModelAnalyticsChartTab(parsed.modelAnalyticsChart)
         ? parsed.modelAnalyticsChart
         : fallbackPreferences.modelAnalyticsChart,
-      defaultTimeRangeDays: isTimeRangePresetDays(parsed.defaultTimeRangeDays)
-        ? parsed.defaultTimeRangeDays
-        : fallbackPreferences.defaultTimeRangeDays,
+      defaultTimeRange,
+      defaultTimeRangeDays: CALENDAR_RANGE_ROLLING_DAYS[defaultTimeRange],
       defaultTimeGranularity: isTimeGranularity(parsed.defaultTimeGranularity)
         ? parsed.defaultTimeGranularity
         : fallbackPreferences.defaultTimeGranularity,
@@ -135,6 +143,22 @@ export function saveChartPreferences(
   )
 }
 
+/**
+ * Returns the calendar range associated with a saved or selected granularity.
+ * @param granularity Optional granularity override.
+ * @returns The matching calendar range.
+ */
+export function getDefaultRange(granularity?: TimeGranularity): CalendarRange {
+  if (!granularity) return getSavedChartPreferences().defaultTimeRange
+  return CALENDAR_RANGE_BY_GRANULARITY[getSavedGranularity(granularity)]
+}
+
+/**
+ * Returns the fallback duration in days for a chart granularity, or the
+ * saved default range days when no granularity is given.
+ * @param granularity Optional granularity override.
+ * @returns Fallback duration in days.
+ */
 export function getDefaultDays(granularity?: TimeGranularity): number {
   if (!granularity) return getSavedChartPreferences().defaultTimeRangeDays
   return TIME_RANGE_BY_GRANULARITY[getSavedGranularity(granularity)]
@@ -143,7 +167,7 @@ export function getDefaultDays(granularity?: TimeGranularity): number {
 export function buildDefaultDashboardFilters(
   preferences: DashboardChartPreferences = getSavedChartPreferences()
 ): DashboardFilters {
-  const { start, end } = getRollingDateRange(preferences.defaultTimeRangeDays)
+  const { start, end } = getCalendarDateRange(preferences.defaultTimeRange)
   return {
     ...EMPTY_DASHBOARD_FILTERS,
     start_timestamp: start,

@@ -26,7 +26,7 @@ func TestShutdownAccountingReservesPersistenceAfterDrainTimeout(t *testing.T) {
 		go handlers.ServeHTTP(httptest.NewRecorder(), req)
 		synctest.Wait()
 
-		var tasksStopped, waitedEmail, waitedRefund, persisted bool
+		var tasksStopped, waitedEmail, waitedRefund, waitedSettlement, persisted bool
 		dbFailure := errors.New("database unavailable")
 		shutdown := accountingShutdown{
 			drainHandlers: handlers.Drain,
@@ -42,9 +42,13 @@ func TestShutdownAccountingReservesPersistenceAfterDrainTimeout(t *testing.T) {
 				waitedRefund = true
 				return ctx.Err()
 			},
+			waitQuotaSettlements: func(ctx context.Context) error {
+				waitedSettlement = true
+				return ctx.Err()
+			},
 			flush: func(ctx context.Context) error {
 				assert.NoError(t, ctx.Err())
-				assert.True(t, tasksStopped && waitedEmail && waitedRefund)
+				assert.True(t, tasksStopped && waitedEmail && waitedRefund && waitedSettlement)
 				persisted = true
 				return dbFailure
 			},
@@ -55,6 +59,7 @@ func TestShutdownAccountingReservesPersistenceAfterDrainTimeout(t *testing.T) {
 		assert.NotContains(t, err.Error(), "system tasks")
 		assert.NotContains(t, err.Error(), "account emails")
 		assert.NotContains(t, err.Error(), "billing refunds")
+		assert.NotContains(t, err.Error(), "quota settlements")
 		assert.True(t, persisted)
 		close(release)
 		require.NoError(t, handlers.Drain(t.Context()))
@@ -66,8 +71,8 @@ func TestShutdownAccountingReservesPersistenceAfterDrainTimeout(t *testing.T) {
 
 func TestShutdownAccountingWaitsForStreamSettlement(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		release, refund := make(chan struct{}), make(chan struct{})
-		var settled, refunded, flushed bool
+		release, refund, settlement := make(chan struct{}), make(chan struct{}), make(chan struct{})
+		var settled, refunded, waitedSettlement, flushed bool
 		handlers := &httpAccountingDrain{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/event-stream")
 			<-r.Context().Done()
@@ -89,6 +94,11 @@ func TestShutdownAccountingWaitsForStreamSettlement(t *testing.T) {
 				refunded = true
 				return nil
 			},
+			waitQuotaSettlements: func(ctx context.Context) error {
+				waitedSettlement = true
+				<-settlement
+				return ctx.Err()
+			},
 			flush: func(context.Context) error { flushed = true; return nil },
 		}
 		done := make(chan error, 1)
@@ -98,8 +108,9 @@ func TestShutdownAccountingWaitsForStreamSettlement(t *testing.T) {
 		synctest.Wait()
 		assert.False(t, flushed)
 		close(refund)
+		close(settlement)
 		require.NoError(t, <-done)
-		assert.True(t, settled && refunded && flushed)
+		assert.True(t, settled && refunded && waitedSettlement && flushed)
 	})
 }
 

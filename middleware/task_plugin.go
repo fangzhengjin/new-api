@@ -330,7 +330,9 @@ func PrepareTaskPluginRoute() gin.HandlerFunc {
 				c.Set(pluginruntime.ContextKeyRouteRequest, requestContext)
 				logger.LogDebug(c, "task_plugin subsystem=route event=resolved generation=%d plugin=%q kind=query renderer=%q task_count=%d candidates=%d distribute=false elapsed_ms=%d",
 					generation, pinned.Plugin.Meta.Key, pinned.Route.Render, len(query.ids), len(queries), time.Since(hookStarted).Milliseconds())
-				renderTaskPluginQuery(c, pinned, requestContext, query)
+				runModelRequestTrafficLimit(c, func() {
+					renderTaskPluginQuery(c, pinned, requestContext, query)
+				})
 				return
 			}
 			// An unresolved collect query must never create a billable task or

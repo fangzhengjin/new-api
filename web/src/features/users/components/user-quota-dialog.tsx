@@ -24,13 +24,15 @@ import { Dialog } from '@/components/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Textarea } from '@/components/ui/textarea'
 import { getCurrencyDisplay, getCurrencyLabel } from '@/lib/currency'
 import { formatQuota, parseQuotaFromDollars } from '@/lib/format'
 import { handleServerError } from '@/lib/handle-server-error'
 import { cn } from '@/lib/utils'
+import { useSystemConfigStore } from '@/stores/system-config-store'
 
 import { adjustUserQuota } from '../api'
-import type { QuotaAdjustMode } from '../types'
+import type { ManageUserQuotaPayload, QuotaAdjustMode } from '../types'
 
 interface UserQuotaDialogProps {
   open: boolean
@@ -44,51 +46,108 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
   const { t } = useTranslation()
   const [mode, setMode] = useState<QuotaAdjustMode>('add')
   const [amount, setAmount] = useState('')
+  const [reason, setReason] = useState('')
+  const [amountError, setAmountError] = useState<string | null>(null)
+  const [reasonError, setReasonError] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const cycleQuotaManagementEnabled = useSystemConfigStore(
+    (state) => state.config.cycleQuotaManagementEnabled === true
+  )
 
   const { meta: currencyMeta } = getCurrencyDisplay()
   const currencyLabel = getCurrencyLabel()
   const tokensOnly = currencyMeta.kind === 'tokens'
 
-  const amountValue = Number.parseFloat(amount) || 0
+  const parsedAmount = Number.parseFloat(amount)
+  const amountValue = Number.isFinite(parsedAmount) ? parsedAmount : 0
   const quotaValue = parseQuotaFromDollars(Math.abs(amountValue))
 
   const getPreviewText = () => {
     const current = props.currentQuota
     const val = quotaValue
+    if (
+      !amount.trim() ||
+      !Number.isFinite(parsedAmount) ||
+      (mode !== 'override' && (amountValue <= 0 || quotaValue <= 0))
+    ) {
+      return t('当前余额：{{current}}', {
+        current: formatQuota(current),
+      })
+    }
     switch (mode) {
       case 'add':
-        return `${t('Current quota')}: ${formatQuota(current)}  +${formatQuota(val)} = ${formatQuota(current + val)}`
+        return t('当前余额：{{current}} → 调增后余额：{{after}}（+{{amount}}）',
+          {
+            current: formatQuota(current),
+            after: formatQuota(current + val),
+            amount: formatQuota(val),
+          }
+        )
       case 'subtract':
-        return `${t('Current quota')}: ${formatQuota(current)}  -${formatQuota(val)} = ${formatQuota(current - val)}`
+        return t('当前余额：{{current}} → 调减后余额：{{after}}（-{{amount}}）',
+          {
+            current: formatQuota(current),
+            after: formatQuota(current - val),
+            amount: formatQuota(val),
+          }
+        )
       case 'override': {
         const overrideQuota = parseQuotaFromDollars(amountValue)
-        return `${t('Current quota')}: ${formatQuota(current)} → ${formatQuota(overrideQuota)}`
+        return t('当前余额：{{current}} → 调整后余额：{{after}}',
+          {
+            current: formatQuota(current),
+            after: formatQuota(overrideQuota),
+          }
+        )
       }
       default:
         return ''
     }
   }
 
-  const handleConfirm = async () => {
-    if (!amount && mode !== 'override') return
-    if (quotaValue <= 0 && mode !== 'override') return
+  const handleOpenChange = (open: boolean) => {
+    if (!open) {
+      setAmount('')
+      setMode('add')
+      setReason('')
+      setAmountError(null)
+      setReasonError(null)
+    }
+    props.onOpenChange(open)
+  }
+
+  const submitAdjustment = async () => {
+    if (!amount.trim() || !Number.isFinite(parsedAmount)) {
+      setAmountError(t('请输入有效金额'))
+      return
+    }
+    if (mode !== 'override' && (amountValue <= 0 || quotaValue <= 0)) {
+      setAmountError(t('请输入大于 0 的金额'))
+      return
+    }
+    if (cycleQuotaManagementEnabled && !reason.trim()) {
+      setReasonError(t('必须填写原因'))
+      return
+    }
+    setAmountError(null)
+    setReasonError(null)
 
     setLoading(true)
     try {
       const value =
         mode === 'override' ? parseQuotaFromDollars(amountValue) : quotaValue
-      const result = await adjustUserQuota({
+      const payload: ManageUserQuotaPayload = {
         id: props.userId,
         action: 'add_quota',
         mode,
-        value: mode === 'override' ? value : Math.abs(value),
-      })
+        value,
+        reason: cycleQuotaManagementEnabled ? reason.trim() : undefined,
+      }
+
+      const result = await adjustUserQuota(payload)
       if (result.success) {
         toast.success(t('Quota adjusted successfully'))
-        setAmount('')
-        setMode('add')
-        props.onOpenChange(false)
+        handleOpenChange(false)
         props.onSuccess()
       } else {
         handleServerError(result, t('Failed to adjust quota'))
@@ -101,21 +160,29 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
   }
 
   const handleCancel = () => {
-    setAmount('')
-    setMode('add')
-    props.onOpenChange(false)
+    handleOpenChange(false)
   }
 
   const placeholder = tokensOnly
     ? t('Enter amount in tokens')
     : t('Enter amount in {{currency}}', { currency: currencyLabel })
+  const modeLabels: Record<QuotaAdjustMode, string> = {
+    add: cycleQuotaManagementEnabled ? t('调增') : t('Add'),
+    subtract: cycleQuotaManagementEnabled ? t('调减') : t('Subtract'),
+    override: t('Override'),
+  }
+  const submitText: Record<QuotaAdjustMode, string> = {
+    add: t('确认调增'),
+    subtract: t('确认调减'),
+    override: t('确认调整'),
+  }
 
   return (
     <Dialog
       open={props.open}
-      onOpenChange={props.onOpenChange}
+      onOpenChange={handleOpenChange}
       title={t('Adjust Quota')}
-      description={t('Select an operation mode and enter the amount')}
+      description={t('手工调额会立即生效')}
       contentHeight='auto'
       bodyClassName='space-y-4'
       footer={
@@ -123,8 +190,8 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
           <Button variant='outline' onClick={handleCancel}>
             {t('Cancel')}
           </Button>
-          <Button onClick={handleConfirm} disabled={loading}>
-            {loading ? t('Processing...') : t('Confirm')}
+          <Button onClick={() => void submitAdjustment()} disabled={loading}>
+            {loading ? t('Processing...') : submitText[mode]}
           </Button>
         </>
       }
@@ -133,14 +200,22 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
         <div className='text-muted-foreground text-sm'>{getPreviewText()}</div>
 
         <div className='space-y-2'>
-          <Label>{t('Mode')}</Label>
-          <div className='flex gap-1'>
-            {(['add', 'subtract', 'override'] as const).map((m) => (
+          <Label id='user-quota-mode-label'>{t('Mode')}</Label>
+          <div
+            className='flex gap-1'
+            role='group'
+            aria-labelledby='user-quota-mode-label'
+          >
+            {(cycleQuotaManagementEnabled
+              ? (['add', 'subtract'] as const)
+              : (['add', 'subtract', 'override'] as const)
+            ).map((m) => (
               <Button
                 key={m}
                 type='button'
                 variant='outline'
                 size='sm'
+                aria-pressed={mode === m}
                 className={cn(
                   mode === m &&
                     'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground'
@@ -148,32 +223,79 @@ export function UserQuotaDialog(props: UserQuotaDialogProps) {
                 onClick={() => {
                   setMode(m)
                   setAmount('')
+                  setAmountError(null)
                 }}
               >
-                {m === 'add' && t('Add')}
-                {!(m === 'add') && m === 'subtract' && t('Subtract')}
-                {!(m === 'add') && !(m === 'subtract') && t('Override')}
+                {modeLabels[m]}
               </Button>
             ))}
           </div>
         </div>
 
         <div className='space-y-2'>
-          <Label>
-            {t('Amount')} ({currencyLabel})
+          <Label htmlFor='user-quota-amount'>
+            {tokensOnly
+              ? t('额度（Token）')
+              : `${t('Amount')} (${currencyLabel})`}
           </Label>
           <Input
+            id='user-quota-amount'
             type='number'
             step={tokensOnly ? 1 : 0.000001}
             min={mode === 'override' ? undefined : 0}
+            aria-invalid={amountError !== null}
+            aria-describedby={
+              amountError ? 'user-quota-amount-error' : undefined
+            }
             placeholder={placeholder}
             value={amount}
-            onChange={(e) => setAmount(e.target.value)}
+            onChange={(e) => {
+              setAmount(e.target.value)
+              setAmountError(null)
+            }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') handleConfirm()
+              if (e.key === 'Enter') void submitAdjustment()
             }}
           />
+          {amountError && (
+            <p
+              id='user-quota-amount-error'
+              className='text-destructive text-sm'
+              role='alert'
+            >
+              {amountError}
+            </p>
+          )}
         </div>
+
+        {cycleQuotaManagementEnabled && (
+          <div className='space-y-2'>
+            <Label htmlFor='user-quota-reason'>{t('Reason')}</Label>
+            <Textarea
+              id='user-quota-reason'
+              value={reason}
+              maxLength={255}
+              required
+              aria-invalid={reasonError !== null}
+              aria-describedby={
+                reasonError ? 'user-quota-reason-error' : undefined
+              }
+              onChange={(event) => {
+                setReason(event.target.value)
+                setReasonError(null)
+              }}
+            />
+            {reasonError && (
+              <p
+                id='user-quota-reason-error'
+                className='text-destructive text-sm'
+                role='alert'
+              >
+                {reasonError}
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </Dialog>
   )

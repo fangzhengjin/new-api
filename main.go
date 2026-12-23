@@ -34,6 +34,7 @@ import (
 	"github.com/QuantumNous/new-api/router"
 	"github.com/QuantumNous/new-api/service"
 	"github.com/QuantumNous/new-api/service/authz"
+	"github.com/QuantumNous/new-api/service/quota"
 	_ "github.com/QuantumNous/new-api/setting/performance_setting"
 	"github.com/QuantumNous/new-api/setting/ratio_setting"
 
@@ -194,9 +195,10 @@ func main() {
 	service.StartSystemTaskRunner()
 
 	shutdown := accountingShutdown{
-		stopTasks:   service.StopSystemTaskRunner,
-		waitEmails:  controller.WaitForAccountEmails,
-		waitRefunds: service.WaitBillingRefunds,
+		stopTasks:            service.StopSystemTaskRunner,
+		waitEmails:           controller.WaitForAccountEmails,
+		waitRefunds:          service.WaitBillingRefunds,
+		waitQuotaSettlements: quota.WaitQuotaSettlements,
 	}
 	if common.BatchUpdateEnabled {
 		common.SysLog(common.LogText("batch update enabled with interval %ss", strconv.Itoa(common.BatchUpdateInterval)))
@@ -343,6 +345,7 @@ func (d *httpAccountingDrain) Drain(ctx context.Context) error {
 type accountingShutdown struct {
 	drainHandlers, stopTasks func(context.Context) error
 	waitEmails, waitRefunds  func(context.Context) error
+	waitQuotaSettlements     func(context.Context) error
 	flush                    func(context.Context) error
 }
 
@@ -351,7 +354,7 @@ type accountingShutdown struct {
 func shutdownAccounting(s accountingShutdown, producerTimeout, workerTimeout, persistTimeout time.Duration) error {
 	producers, cancelProducers := context.WithTimeout(context.Background(), producerTimeout)
 	var wg sync.WaitGroup
-	var tasksErr, emailsErr, refundsErr, flushErr error
+	var tasksErr, emailsErr, refundsErr, settlementsErr, flushErr error
 	wg.Go(func() { tasksErr = s.stopTasks(producers) })
 	handlersErr := s.drainHandlers(producers)
 	wg.Wait()
@@ -360,6 +363,9 @@ func shutdownAccounting(s accountingShutdown, producerTimeout, workerTimeout, pe
 	workers, cancelWorkers := context.WithTimeout(context.Background(), workerTimeout)
 	wg.Go(func() { emailsErr = s.waitEmails(workers) })
 	wg.Go(func() { refundsErr = s.waitRefunds(workers) })
+	if s.waitQuotaSettlements != nil {
+		wg.Go(func() { settlementsErr = s.waitQuotaSettlements(workers) })
+	}
 	wg.Wait()
 	cancelWorkers()
 
@@ -376,6 +382,7 @@ func shutdownAccounting(s accountingShutdown, producerTimeout, workerTimeout, pe
 	}{
 		{"HTTP handlers", handlersErr}, {"system tasks", tasksErr},
 		{"account emails", emailsErr}, {"billing refunds", refundsErr},
+		{"quota settlements", settlementsErr},
 		{"batch flush", flushErr},
 	} {
 		if stage.err != nil {
@@ -475,6 +482,9 @@ func InitResources() error {
 
 	// Initialize options, should after model.InitDB()
 	if common.IsMasterNode {
+		if err := model.MigrateLocalOptions(); err != nil {
+			common.SysError(common.LogText("failed to migrate local options: %s", err.Error()))
+		}
 		if err := model.MigrateRetiredFrontendOptions(); err != nil {
 			common.SysError(common.LogText("failed to migrate retired frontend options: %s", err.Error()))
 		}

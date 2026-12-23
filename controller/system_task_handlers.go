@@ -13,10 +13,11 @@ import (
 
 // RegisterScheduledSystemTasks wires the periodic channel test, balance update,
 // upstream model update, async task polling (Midjourney / Suno / video), task
-// history cleanup and the on-demand channel normalization scan into the system
-// task framework so a DB lease dedups execution across multiple master
-// instances, keeps long scans independent of the browser page, and each run is
-// recorded as one task row. Call this before service.StartSystemTaskRunner.
+// history cleanup, the quota cycle lifecycle and the on-demand channel
+// normalization scan into the system task framework so a DB lease dedups
+// execution across multiple master instances, keeps long scans independent of
+// the browser page, and each run is recorded as one task row. Call this before
+// service.StartSystemTaskRunner.
 func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(channelTestHandler{})
 	service.RegisterSystemTaskHandler(channelBalanceHandler{})
@@ -25,6 +26,7 @@ func RegisterScheduledSystemTasks() {
 	service.RegisterSystemTaskHandler(midjourneyPollHandler{})
 	service.RegisterSystemTaskHandler(asyncTaskPollHandler{})
 	service.RegisterSystemTaskHandler(systemTaskCleanupHandler{})
+	service.RegisterSystemTaskHandler(quotaLifecycleHandler{})
 }
 
 // systemTaskCleanupHandler deletes, once a day, the finished system tasks

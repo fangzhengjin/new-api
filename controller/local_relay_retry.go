@@ -48,7 +48,10 @@ func recordRelayTarget(c *gin.Context, info *relaycommon.RelayInfo) bool {
 }
 
 func recordRelayTargetError(c *gin.Context, info *relaycommon.RelayInfo, err *types.NewAPIError, targetRecorded bool) {
-	if !targetRecorded || err == nil || len(info.RetryTargets) == 0 {
+	// A request plugin's rejection is not a channel outcome; it must not be
+	// attributed to the retry target the way an upstream error is.
+	if !targetRecorded || err == nil || len(info.RetryTargets) == 0 ||
+		err.GetErrorCode() == types.ErrorCodeRequestRejected || err.GetErrorCode() == types.ErrorCodeRequestPluginFailed {
 		return
 	}
 	target := &info.RetryTargets[len(info.RetryTargets)-1]

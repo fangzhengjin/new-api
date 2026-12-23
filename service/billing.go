@@ -138,6 +138,9 @@ func settleUsageQuota(ctx *gin.Context, info *relaycommon.RelayInfo, usage *dto.
 // 如果 RelayInfo 上有 BillingSession 则通过 session 结算，
 // 否则回退到旧的 PostConsumeQuota 路径（兼容按次计费等场景）。
 func SettleBilling(ctx *gin.Context, relayInfo *relaycommon.RelayInfo, actualQuota int) error {
+	if relayInfo == nil {
+		return fmt.Errorf("invalid billing settlement")
+	}
 	if relayInfo.RealtimeCommitUnknown {
 		return model.ErrSettlementCommitUnknown
 	}

@@ -338,6 +338,33 @@ func ListModels(c *gin.Context, modelType int) {
 	}
 }
 
+func getUserOpenAIModels(c *gin.Context) ([]dto.OpenAIModels, error) {
+	policy := requestModelListPolicy(c)
+	userModelNames := make([]string, 0)
+	groups, err := getModelListGroups(c)
+	if err != nil {
+		return nil, err
+	}
+	ownerGroups := groups.ownerGroups
+	models := service.GetGroupsEnabledModels(ownerGroups)
+	for _, modelName := range models {
+		if !policy.allows(modelName) {
+			continue
+		}
+		userModelNames = append(userModelNames, modelName)
+	}
+
+	ownerByModel := map[string]string{}
+	if len(ownerGroups) > 0 {
+		ownerByModel = getPreferredModelOwners(userModelNames, ownerGroups)
+	}
+	userOpenAiModels := make([]dto.OpenAIModels, 0, len(userModelNames))
+	for _, modelName := range userModelNames {
+		userOpenAiModels = append(userOpenAiModels, buildOpenAIModel(modelName, ownerByModel))
+	}
+	return userOpenAiModels, nil
+}
+
 func ChannelListModels(c *gin.Context) {
 	c.JSON(200, gin.H{
 		"success": true,

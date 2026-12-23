@@ -14,6 +14,7 @@ import (
 
 	"github.com/QuantumNous/new-api/common"
 	"github.com/QuantumNous/new-api/constant"
+	"github.com/QuantumNous/new-api/i18n"
 	"github.com/QuantumNous/new-api/model"
 	"github.com/QuantumNous/new-api/pkg/billingexpr"
 	relaycommon "github.com/QuantumNous/new-api/relay/common"
@@ -417,6 +418,7 @@ func TestResolveChannelTestUserIDUsesRequestUser(t *testing.T) {
 
 func TestManualModelBatchRecoversOnlyAutoDisabledMultiKeys(t *testing.T) {
 	db := setupModelListControllerTestDB(t)
+	require.NoError(t, i18n.Init())
 	originalAutomaticEnable := common.AutomaticEnableChannelEnabled
 	originalLogConsumeEnabled := common.LogConsumeEnabled
 	originalMemoryCacheEnabled := common.MemoryCacheEnabled

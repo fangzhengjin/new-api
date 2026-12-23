@@ -40,8 +40,15 @@ beforeAll(async () => {
   })
 })
 
-afterEach(() => {
+afterEach(async () => {
   cleanup()
+  // The active i18next language set by one test file is observable in later
+  // files of the same run. Tests that switch languages for translation
+  // assertions (not all of them restore it) would otherwise leak it into
+  // later files depending on execution order.
+  if (i18next.language !== 'en') {
+    await i18next.changeLanguage('en')
+  }
 })
 
 // Prefer reduced motion in tests: entrance animations write inline
